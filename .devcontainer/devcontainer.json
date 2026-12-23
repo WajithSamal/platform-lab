@@ -1,0 +1,26 @@
+
+{
+  "name": "Platform Lab Development",
+
+  "dockerComposeFile": "../compose.devcontainer.yaml",
+
+  "service": "devcontainer",
+
+  "workspaceFolder": "/workspaces/platform-lab",
+
+  "features": {
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "21",
+      "installMaven": true
+    },
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
+    }
+  },
+
+  "forwardPorts": [3000, 8080],
+
+  "shutdownAction": "stopCompose",
+
+  "postCreateCommand": "cd frontend && npm ci"
+}
