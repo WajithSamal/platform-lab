@@ -9,13 +9,19 @@ permissions:
     contents: read
 
 jobs:
-    authenticate:
-        name: Authenticate to Google Cloud
+    build-andpush:
+        name: Build and Push Backend Image
         runs-on: ubuntu-latest
 
         permissions:
             contents: read
             id-token: write
+
+        env:
+            PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+            REGION: ${{ vars.GCP_REGION }}
+            REPOSITORY: platform-images
+            IMAGE_NAME: platform-backend
 
         steps:
             - name: Checkout repository
@@ -24,17 +30,30 @@ jobs:
             - name: Authenticate to Google Cloud
               uses: google-github-actions/auth@v3
               with:
-                project_id: platform-engineering-lab-2026
+                project_id: ${{ env.PROJECT_ID }}
                 workload_identity_provider: ${{ vars.WIF_PROVIDER }}
                 service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
 
             - name: Set up Google Cloud SDK
               uses: google-github-actions/setup-gcloud@v3
 
-            - name: Verify authentication
+            - name: Configure Docker authentication
               run: |
-                gcloud auth list \
-                    --filter="status:ACTIVE" \
-                    --format="value(account)"
+                gcloud auth configure-docker \
+                    ${{ env.REGION }}-docker.pkg.dev \
+                    --quiet
 
-                gcloud config get-value project
+            - name: Build Docker backend image
+              run: |
+                IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/${IMAGE_NAME}:${GITHUB_SHA}"
+
+                docker build \
+                    --file backend/Dockerfile \
+                    --tag "$IMAGE" \
+                    backend
+
+            - name: Push Docker backend image
+              run: |
+                IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/${IMAGE_NAME}:${GITHUB_SHA}"
+
+                docker push "$IMAGE"
