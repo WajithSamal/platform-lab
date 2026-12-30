@@ -1,0 +1,40 @@
+name: Deploy to Cloud Run
+
+on:
+    push:
+        branches:
+            - dev
+
+permissions:
+    contents: read
+
+jobs:
+    authenticate:
+        name: Authenticate to Google Cloud
+        runs-on: ubuntu-latest
+
+        permissions:
+            contents: read
+            id-token: write
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Authenticate to Google Cloud
+              uses: google-github-actions/auth@v3
+              with:
+                project_id: platform-engineering-lab-2026
+                workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+                service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
+
+            - name: Set up Google Cloud SDK
+              uses: google-github-actions/setup-gcloud@v3
+
+            - name: Verify authentication
+              run: |
+                gcloud auth list \
+                    --filter="status:ACTIVE" \
+                    --format="value(account)"
+
+                gcloud config get-value project
