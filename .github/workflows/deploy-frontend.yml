@@ -96,6 +96,7 @@ jobs:
             REPOSITORY: platform-images
             SERVICE_NAME: platform-web
             IMAGE_NAME: platform-frontend
+            RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT_FRONTEND }}
 
         outputs:
             url: ${{ steps.deploy.outputs.url }}
@@ -120,6 +121,7 @@ jobs:
                     --project="$PROJECT_ID" \
                     --region="$REGION" \
                     --image="$IMAGE" \
+                    --service-account="$RUNTIME_SERVICE_ACCOUNT" \
                     --platform managed \
                     --port=3000 \
                     --memory=512Mi \
