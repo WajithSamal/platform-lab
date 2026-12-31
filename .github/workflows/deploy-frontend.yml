@@ -64,12 +64,14 @@ jobs:
                 echo "url=$BACKEND_URL" >> "$GITHUB_OUTPUT"
 
             - name: Build frontend Docker image
+              env:
+                BACKEND_URL: ${{ steps.backend.outputs.url }}
               run: |
                 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/${IMAGE_NAME}:${GITHUB_SHA}"
 
                 docker build \
                     --file frontend/Dockerfile \
-                    --build-arg BACKEND_URL=${{ steps.backend.outputs.url }} \
+                    --build-arg BACKEND_URL=$BACKEND_URL \
                     --tag "$IMAGE" \
                     frontend
 
@@ -78,3 +80,90 @@ jobs:
                 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/${IMAGE_NAME}:${GITHUB_SHA}"
 
                 docker push "$IMAGE"
+
+    deploy-frontend:
+        name: Deploy Frontend to Cloud Run
+        runs-on: ubuntu-latest
+        needs: build-and-push
+
+        permissions:
+            contents: read
+            id-token: write
+
+        env:
+            PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+            REGION: ${{ vars.GCP_REGION }}
+            REPOSITORY: platform-images
+            SERVICE_NAME: platform-web
+            IMAGE_NAME: platform-frontend
+
+        outputs:
+            url: ${{ steps.deploy.outputs.url }}
+
+        steps:
+            - name: Authenticate to Google Cloud
+              uses: google-github-actions/auth@v3
+              with:
+                project_id: ${{ env.PROJECT_ID }}
+                workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+                service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
+
+            - name: Set up Google Cloud SDK
+              uses: google-github-actions/setup-gcloud@v3
+
+            - name: Deploy Frontend to Cloud Run
+              id: deploy
+              run: |
+                IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/${IMAGE_NAME}:${GITHUB_SHA}"
+
+                gcloud run deploy "$SERVICE_NAME" \
+                    --project="$PROJECT_ID" \
+                    --region="$REGION" \
+                    --image="$IMAGE" \
+                    --platform managed \
+                    --port=3000 \
+                    --memory=512Mi \
+                    --cpu=1 \
+                    --max=2 \
+                    --allow-unauthenticated
+
+                FRONTEND_URL=$(gcloud run services describe "$SERVICE_NAME" \
+                    --project="$PROJECT_ID" \
+                    --region="$REGION" \
+                    --format='value(status.url)')
+
+                if [ -z "$FRONTEND_URL" ]; then
+                    echo "Frontend Cloud Run URL could not be retrieved."
+                    exit 1
+                fi
+
+                echo "url=$FRONTEND_URL" >> "$GITHUB_OUTPUT"
+
+    verify-frontend:
+        name: Verify Frontend Deployment
+        runs-on: ubuntu-latest
+        needs: deploy-frontend
+
+        env:
+            FRONTEND_URL: ${{ needs.deploy-frontend.outputs.url }}
+
+        steps:
+            - name: Check Frontend Availability
+              run: |
+                    if [ -z "$FRONTEND_URL" ]; then
+                        echo "Frontend URL was not provided."
+                        exit 1
+                    fi
+                    echo "Checking frontend at: $FRONTEND_URL"
+                    curl \
+                        --fail \
+                        --silent \
+                        --show-error \
+                        --location \
+                        --retry 10 \
+                        --retry-all-errors \
+                        --retry-delay 5 \
+                        --retry-max-time 120 \
+                        --output /dev/null \
+                        --write-out "HTTP status: %{http_code}\n" \
+                        "$FRONTEND_URL"
