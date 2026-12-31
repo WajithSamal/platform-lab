@@ -9,7 +9,7 @@ permissions:
     contents: read
 
 jobs:
-    build-andpush:
+    build-and-push:
         name: Build and Push Backend Image
         runs-on: ubuntu-latest
 
@@ -57,3 +57,52 @@ jobs:
                 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/${IMAGE_NAME}:${GITHUB_SHA}"
 
                 docker push "$IMAGE"
+    deploy-backend:
+        name: Deploy Backend to Cloud Run
+        runs-on: ubuntu-latest
+        needs: build-and-push
+
+        permissions:
+            contents: read
+            id-token: write
+
+        env:
+            PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+            REGION: ${{ vars.GCP_REGION }}
+            REPOSITORY: platform-images
+            SERVICE_NAME: platform-api
+            IMAGE_NAME: platform-backend
+            RUNTIME_SERVICE_ACCOUNT: ${{ vars.CLOUD_RUN_RUNTIME_SERVICE_ACCOUNT }}
+            INSTANCE_CONNECTION_NAME: ${{ vars.CLOUD_SQL_CONNECTION_NAME }}
+
+        steps:
+            - name: Authenticate to Google Cloud
+              uses: google-github-actions/auth@v3
+              with:
+                project_id: ${{ env.PROJECT_ID }}
+                workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+                service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
+
+            - name: Set up Google Cloud SDK
+              uses: google-github-actions/setup-gcloud@v3
+
+            - name: Deploy backend to Cloud Run
+              run: |
+                IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/${IMAGE_NAME}:${GITHUB_SHA}"
+
+                DB_URL="jdbc:postgresql:///platformdb?cloudSqlInstance=${INSTANCE_CONNECTION_NAME}&socketFactory=com.google.cloud.sql.postgres.SocketFactory&cloudSqlRefreshStrategy=lazy"
+
+                gcloud run deploy "$SERVICE_NAME" \
+                  --project="$PROJECT_ID" \
+                  --region="$REGION" \
+                  --image="$IMAGE" \
+                  --platform=managed \
+                  --service-account="$RUNTIME_SERVICE_ACCOUNT" \
+                  --port=8080 \
+                  --memory=1Gi \
+                  --cpu=1 \
+                  --max=2 \
+                  --allow-unauthenticated \
+                  --add-cloudsql-instances="$INSTANCE_CONNECTION_NAME" \
+                  --set-env-vars="DB_URL=${DB_URL},DB_USERNAME=platform_app" \
+                  --set-secrets="DB_PASSWORD=platform-db-password:latest"
