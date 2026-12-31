@@ -1,0 +1,80 @@
+name: Deploy frontend to Cloud Run
+
+on:
+    push:
+        branches:
+            - dev
+        paths:
+            - 'frontend/**'
+            - '.github/workflows/deploy-frontend.yml'
+
+    workflow_dispatch:
+
+permissions:
+    contents: read
+
+jobs:
+    build-and-push:
+        name: Build and Push Frontend Image
+        runs-on: ubuntu-latest
+
+        permissions:
+            contents: read
+            id-token: write
+
+        env:
+            PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
+            REGION: ${{ vars.GCP_REGION }}
+            REPOSITORY: platform-images
+            IMAGE_NAME: platform-frontend
+
+        steps:
+            - name: Checkout repository
+              uses: actions/checkout@v4
+
+            - name: Authenticate to Google Cloud
+              uses: google-github-actions/auth@v3
+              with:
+                project_id: ${{ env.PROJECT_ID }}
+                workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+                service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
+
+            - name: Set up Google Cloud SDK
+              uses: google-github-actions/setup-gcloud@v3
+
+            - name: Configure Docker authentication
+              run: |
+                gcloud auth configure-docker \
+                    ${{ env.REGION }}-docker.pkg.dev \
+                    --quiet
+
+            - name: Get Backend Cloud Run URL
+              id: backend
+              run: |
+                BACKEND_URL=$(gcloud run services describe platform-api \
+                    --project ${{ env.PROJECT_ID }} \
+                    --region ${{ env.REGION }} \
+                    --format 'value(status.url)')
+
+                if [ -z "$BACKEND_URL" ]; then
+                    echo "Backend Cloud Run URL could not be retrieved."
+                    exit 1
+                fi
+
+                echo "url=$BACKEND_URL" >> "$GITHUB_OUTPUT"
+
+            - name: Build frontend Docker image
+              run: |
+                IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/${IMAGE_NAME}:${GITHUB_SHA}"
+
+                docker build \
+                    --file frontend/Dockerfile \
+                    --build-arg BACKEND_URL=${{ steps.backend.outputs.url }} \
+                    --tag "$IMAGE" \
+                    frontend
+
+            - name: Push frontend Docker image
+              run: |
+                IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/${IMAGE_NAME}:${GITHUB_SHA}"
+
+                docker push "$IMAGE"
