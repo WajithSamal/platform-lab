@@ -23,5 +23,5 @@
 
   "shutdownAction": "stopCompose",
 
-  "postCreateCommand": "cd frontend && npm ci"
+  "postCreateCommand": "cd frontend && npm ci && cd ../e2e && npm ci && npx playwright install chromium"
 }
